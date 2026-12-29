@@ -1,4 +1,71 @@
 #![no_std]
+
+//! Serialise and deserialise Floreum requests and responses with [`Message`].
+//!
+//! The three type parameters specify storage for names, file contents and
+//! directory entries. These examples use owned values so that decoded messages
+//! can outlive the input buffer.
+//!
+//! # Round-trip a read request
+//!
+//! Convert the request into a message before encoding it. When decoding,
+//! [`RequestRead::try_from`] returns the original message if it has another type.
+//!
+//! ```
+//! use floreum_parser::{Entry, Message, Request, RequestRead};
+//!
+//! type Msg = Message<String, Vec<u8>, Vec<Entry<String>>>;
+//! let request = RequestRead { descriptor: 7, offset: 0, count: 3 };
+//! let message = Msg::from(Request::Read(request));
+//! let bytes = message.to_allocvec()?;
+//!
+//! let decoded = Msg::from_bytes(&bytes)?;
+//! let read = RequestRead::try_from(decoded).expect("a read request");
+//! assert_eq!((read.descriptor, read.offset, read.count), (7, 0, 3));
+//! # Ok::<(), floreum_parser::FloreumError>(())
+//! ```
+//!
+//! # Write into a caller-provided buffer
+//!
+//! Use the slice returned by [`Message::to_slice`], not the unused tail of the
+//! buffer. [`Message::length`] gives the number of bytes needed.
+//!
+//! ```
+//! use floreum_parser::{Entry, Message, ResponseRead};
+//!
+//! type Msg = Message<String, Vec<u8>, Vec<Entry<String>>>;
+//! let reply = Msg::ResponseRead(ResponseRead {
+//!     content: b"abc".to_vec(),
+//!     error: None,
+//! });
+//! let mut buffer = [0; 64];
+//! let used = reply.to_slice(&mut buffer)?;
+//! assert_eq!(used.len(), reply.length()?);
+//! assert_eq!(Msg::from_bytes(used)?, reply);
+//! # Ok::<(), floreum_parser::FloreumError>(())
+//! ```
+//!
+//! # Read consecutive messages
+//!
+//! [`Message::to_extend`] appends to an existing buffer. Pass the remainder
+//! returned by [`Message::take_from_bytes`] to the next call.
+//!
+//! ```
+//! use floreum_parser::{Entry, Message, RequestClose, RequestFlush};
+//!
+//! type Msg = Message<String, Vec<u8>, Vec<Entry<String>>>;
+//! let flush = Msg::RequestFlush(RequestFlush { descriptor: 7 });
+//! let close = Msg::RequestClose(RequestClose { descriptor: 7 });
+//! let bytes = close.to_extend(flush.to_allocvec()?)?;
+//!
+//! let (first, rest) = Msg::take_from_bytes(&bytes)?;
+//! assert_eq!(first, flush);
+//! let (second, rest) = Msg::take_from_bytes(rest)?;
+//! assert_eq!(second, close);
+//! assert!(rest.is_empty());
+//! # Ok::<(), floreum_parser::FloreumError>(())
+//! ```
+
 extern crate alloc;
 mod error;
 mod message;
